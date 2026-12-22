@@ -1,0 +1,83 @@
+# Builds the Linux release with build/pyinbuild.py inside the Steam Runtime (sniper) container.
+# PyInstaller bundles the libraries of the system it runs on, so building on an old system (glibc 2.31)
+# gives a result which also runs on older distributions.
+name: Linux build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest
+    env:
+      DIST: /tmp/pyinstaller/makehuman2/dist/makehuman # default folder of pyinbuild.py
+    steps:
+      - uses: actions/checkout@v7
+
+      # compile_meshes.py and compile_targets.py run with /usr/bin/python3, which needs numpy and psutil.
+      # Everything else (e.g. libxcb-cursor0 for Qt) is already part of the container.
+      - name: Install system packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-numpy python3-psutil
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.14'
+          activate-environment: true
+          enable-cache: false
+
+      - name: Install Python packages
+        run: uv pip install -r requirements.txt pyinstaller
+
+      # the compile scripts need the user configuration, which is normally written on first start
+      - name: Create default configuration
+        run: |
+          mkdir -p ~/.config
+          python -c "from core.environ import UserEnvironment; e = UserEnvironment(); e.getPlatform(); e.writeDefaultConf(e.getUserConfigFilenames(create=True)[0], e.getHomePathProposal())"
+
+      - name: Build
+        working-directory: build
+        run: python pyinbuild.py
+
+      # graphics drivers of newer systems need a newer libstdc++ than the one bundled here, so use the one of the system
+      - name: Remove bundled libstdc++
+        run: rm "$DIST"/_internal/libstdc++.so.6 "$DIST"/_internal/libgcc_s.so.1
+
+      - name: Check that meshes and targets are compiled
+        run: ls -l "$DIST"/data/base/hm08/base.mhbin "$DIST"/data/target/hm08/compressedtargets.npz
+
+      - name: Check that nothing needs a glibc newer than 2.31
+        run: |
+          bad=0; count=0
+          while IFS= read -r -d '' file; do
+            symbols=$(objdump -T "$file" 2>/dev/null) || continue # not an ELF file
+            count=$((count + 1))
+            newest=$( { echo 2.31; grep -oP 'GLIBC_\K[0-9.]+' <<< "$symbols" || true; } | sort -V | tail -n 1)
+            if [ "$newest" != 2.31 ]; then
+              echo "needs glibc $newest: $file"
+              bad=1
+            fi
+          done < <(find "$DIST" -path "$DIST/data" -prune -o -type f -print0)
+          echo "$count ELF files checked"
+          [ "$count" -gt 0 ] && [ "$bad" -eq 0 ]
+
+      # tar keeps the executable flag, the artifact zip does not
+      - name: Pack
+        run: tar -C "$(dirname "$DIST")" -czf makehuman2-linux.tar.gz makehuman
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: makehuman2-linux
+          path: makehuman2-linux.tar.gz
+          if-no-files-found: error

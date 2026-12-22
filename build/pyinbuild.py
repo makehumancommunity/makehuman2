@@ -278,7 +278,7 @@ class pyInstall():
             pars = [self.pyname, "-m", "PyInstaller", "--noconsole", "makehuman.py"]
             oldname = os.path.join(self.distdir, "makehuman.exe")
         else:
-            pars = ["pyinstaller", "makehuman.py"]
+            pars = ["pyinstaller", "--hidden-import", "OpenGL.platform.egl", "makehuman.py"]
             oldname = os.path.join(self.distdir, "makehuman")
 
         if self.verbose:
