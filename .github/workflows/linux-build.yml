@@ -50,9 +50,12 @@ jobs:
         working-directory: build
         run: python pyinbuild.py
 
-      # graphics drivers of newer systems need a newer libstdc++ than the one bundled here, so use the one of the system
-      - name: Remove bundled libstdc++
-        run: rm "$DIST"/_internal/libstdc++.so.6 "$DIST"/_internal/libgcc_s.so.1
+      # graphics drivers of newer systems need a newer libstdc++ than the one bundled here, and the bundled fontconfig
+      # cannot parse the files in /etc/fonts of newer systems, so use the ones of the system (freetype has to match fontconfig)
+      - name: Remove bundled libstdc++, fontconfig and freetype
+        run: |
+          rm "$DIST"/_internal/libstdc++.so.6 "$DIST"/_internal/libgcc_s.so.1
+          rm "$DIST"/_internal/libfontconfig.so.1 "$DIST"/_internal/libfreetype.so.6
 
       - name: Check that meshes and targets are compiled
         run: ls -l "$DIST"/data/base/hm08/base.mhbin "$DIST"/data/target/hm08/compressedtargets.npz
